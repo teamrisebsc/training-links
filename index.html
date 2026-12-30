@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Team RISE Training Links</title>
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<style>
+body{margin:0;background:#fff;color:#1d2b2d;font:18px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:28px 20px 48px}
+h1{font-size:30px;line-height:1.2;margin:0 0 4px;color:#14666d}
+h2{font-size:20px;margin:28px 0 10px;color:#14666d}
+p{margin:0 0 20px;color:#52666a}
+.row{display:flex;gap:8px;margin:0 0 10px}
+.row a{flex:1;min-width:0;padding:13px 16px;border:1px solid #cfdddf;border-radius:12px;color:#14666d;font-weight:600;line-height:1.3;text-decoration:none;overflow-wrap:anywhere}
+.top .row a{background:#14666d;border-color:#14666d;color:#fff}
+.row a:hover{text-decoration:underline}
+button{font:600 15px system-ui,sans-serif;width:84px;border:1px solid #cfdddf;border-radius:12px;background:#fff;color:#1d2b2d;cursor:pointer}
+a:focus-visible,button:focus-visible{outline:3px solid #1a8892;outline-offset:2px}
+</style></head><body><main>
+<h1 id="title">Team RISE Training Links</h1>
+<p id="status" role="status">Loading the latest links…</p>
+<div id="links"></div>
+<noscript><p><a href="https://docs.google.com/document/d/1cY_FzmBlBn3AaX_BGIxmwFryQf3b84THSpSvPHOnamc/edit">Open the links doc</a></p></noscript>
+</main>
+<script>
+// Links are read live from the Google Doc, so edit the doc, not this page.
+// They are deliberately not copied into this public repo.
+const DOC = "https://docs.google.com/document/d/1cY_FzmBlBn3AaX_BGIxmwFryQf3b84THSpSvPHOnamc/";
+const $ = (id) => document.getElementById(id);
+const clean = (s) => s.replace(/[\u00a0\s]+/g, " ").trim();
+
+// Google wraps every link in a google.com/url?q= redirect.
+function realUrl(href) {
+  try {
+    let u = new URL(href);
+    if (/(^|\.)google\.com$/.test(u.hostname) && u.pathname === "/url") u = new URL(u.searchParams.get("q"));
+    return /^https?:$/.test(u.protocol) ? u.href : null;
+  } catch { return null; }
+}
+
+// A link shown as its own address takes its name from the line above it.
+// A line with no link right under it becomes a heading, or the first half of
+// the name when the next lines are iOS / Android.
+function parse(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const out = { title: "", date: "", items: [] };
+  let label = "", parent = "";
+  for (const el of doc.body.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li")) {
+    const text = clean(el.textContent);
+    if (!text) continue;
+    const links = [...el.querySelectorAll("a[href]")].filter((a) => clean(a.textContent));
+    if (!links.length) {
+      const t = text.replace(/\s*:$/, "");
+      if (!out.title) out.title = t;
+      else if (!out.date && !out.items.length && /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(t)) out.date = t;
+      else if (/^(ios|android)$/i.test(t)) { parent = label || parent; label = parent ? parent + " (" + t + ")" : t; }
+      else { if (label) out.items.push({ heading: label }); label = t; parent = ""; }
+      continue;
+    }
+    const seen = new Set();
+    for (const a of links) {
+      const url = realUrl(a.href);
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      const t = clean(a.textContent);
+      const bare = /^(https?:\/\/|www\.)|^[\w.-]+\.\w{2,}\//i.test(t);
+      out.items.push({ name: label && (bare || links.length === 1) ? label : t, url });
+    }
+    label = "";
+  }
+  if (label) out.items.push({ heading: label });
+  return out;
+}
+
+function render(d) {
+  $("title").textContent = d.title;
+  const root = $("links");
+  root.textContent = "";
+  let box = root.appendChild(document.createElement("div"));
+  box.className = "top";
+  for (const it of d.items) {
+    if (it.heading) {
+      box = root.appendChild(document.createElement("section"));
+      box.appendChild(document.createElement("h2")).textContent = it.heading;
+      continue;
+    }
+    const row = box.appendChild(document.createElement("div"));
+    row.className = "row";
+    const a = row.appendChild(document.createElement("a"));
+    a.href = it.url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = it.name;
+    const b = row.appendChild(document.createElement("button"));
+    b.type = "button"; b.textContent = "Copy"; b.setAttribute("aria-label", "Copy link: " + it.name);
+    b.onclick = async () => {
+      try { await navigator.clipboard.writeText(it.url); b.textContent = "Copied"; }
+      catch { b.textContent = "Failed"; }
+      setTimeout(() => (b.textContent = "Copy"), 1500);
+    };
+  }
+}
+
+(async () => {
+  try {
+    const r = await fetch(DOC + "export?format=html", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error(r.status);
+    const d = parse(await r.text());
+    if (!d.items.some((i) => i.url)) throw new Error("no links");
+    render(d);
+    $("status").textContent = d.date ? "Updated " + d.date : "Tap a name to open it, or copy the link to post it.";
+  } catch {
+    $("status").textContent = "The links didn't load. ";
+    const a = $("status").appendChild(document.createElement("a"));
+    a.href = DOC + "edit"; a.textContent = "Open the links doc instead";
+  }
+})();
+</script></body></html>
